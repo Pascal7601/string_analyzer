@@ -20,7 +20,8 @@ from . import views
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path("strings/filter-by-natural-language", views.filter_by_natural_language),
     path("strings", views.analyze_string),
     path("strings/<string_value>", views.get_analyzed_string),
-    path("/strings/filter-by-natural-language", views.filter_by_natural_language)
+    
 ]

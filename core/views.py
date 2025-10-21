@@ -8,7 +8,7 @@ def isPalindrome(s):
     """
     check if a number is palindrome and return True otherwise false
     """
-    new_s = [c for c in s if c.isalpha()]
+    new_s = [c.lower() for c in s if c.lower().isalpha()]
     n = len(new_s)
     left, right = 0, n - 1
 
@@ -39,7 +39,7 @@ def word_count(s):
 
 def sha256_hash(s):
     """hash the string s using sha256"""
-    m = hashlib.sha256(s.encode())
+    m = hashlib.sha256(s.encode('utf-8'))
     return m.hexdigest()
 
 def character_freq(s):
@@ -60,57 +60,49 @@ if time.endswith('+00:00'):
     time = time[:-6] + 'Z'
 
 def parse_natural_query(query: str) -> dict:
-    """
-    Parse natural language query into filters dict.
-    Raises ValueError if unable to parse meaningfully.
-    """
     query_lower = query.lower().strip()
     if not query_lower:
         raise ValueError("Empty query")
 
     filters = {}
 
-    # Detect palindrome
-    if 'palindrom' in query_lower:
+    # Palindrome
+    if re.search(r'\b(palindrom|palindrome)s?\b', query_lower):
         filters['is_palindrome'] = True
 
-    # Detect word count (single word)
-    if any(phrase in query_lower for phrase in ['single word', 'one word']):
+    # Word count (single word =1)
+    if re.search(r'\b(single|one)\s+(word|term)\b', query_lower):
         filters['word_count'] = 1
 
-    # Detect length constraints
-    length_match = re.search(r'longer than (\d+)', query_lower)
+    # Length (longer than N → min=N+1)
+    length_match = re.search(r'longer\s+than\s+(\d+)', query_lower)
     if length_match:
-        try:
-            filters['min_length'] = int(length_match.group(1)) + 1
-        except ValueError:
-            raise ValueError("Invalid number in length constraint")
+        filters['min_length'] = int(length_match.group(1)) + 1
 
-    # Detect contains character
-    if any(word in query_lower for word in ['contain', 'containing']):
-        # For specific letter
-        letter_match = re.search(r'letter (\w)', query_lower)
-        if letter_match:
-            filters['contains_character'] = letter_match.group(1)
-        # For first vowel heuristic
-        elif 'first vowel' in query_lower:
-            filters['contains_character'] = 'a'  # 'a' as the first vowel
+    # Contains character
+    char_match = re.search(r'contain(?:ing)?\s+(?:the\s+)?(?:letter\s+|first\s+)?([aeiouz])', query_lower)  # Vowels or z
+    if char_match:
+        filters['contains_character'] = char_match.group(1)
+    elif 'first vowel' in query_lower:
+        filters['contains_character'] = 'a'  # Heuristic
 
-    # If no filters were parsed, raise error
     if not filters:
-        raise ValueError("Unable to parse meaningful filters from query")
+        raise ValueError("Unable to parse natural language query")
 
     return filters
 
 def has_conflicting_filters(filters: dict) -> bool:
-    """
-    Check for conflicting filters, e.g., min_length > max_length.
-    Extend as needed for more conflicts.
-    """
-    if 'min_length' in filters and 'max_length' in filters:
-        if filters['min_length'] > filters['max_length']:
-            return True
-    # Add more conflict checks here if needed (e.g., word_count=0)
+    if 'min_length' in filters and 'max_length' in filters and filters['min_length'] > filters['max_length']:
+        return True
+    if 'word_count' in filters and filters['word_count'] < 1:
+        return True
+    if 'min_length' in filters and filters['min_length'] < 0:
+        return True
+    if 'max_length' in filters and filters['max_length'] < 0:
+        return True
+    if 'unique_characters' in filters and filters['unique_characters'] < 0:  # If ever added to filters
+        return True
+    # Add more as needed (e.g., contains_character len >1, but validate upstream)
     return False
 
 def apply_filters(items: list, filters: dict):
@@ -170,9 +162,9 @@ def analyze_string(request):
                 "unique_characters": unique_characters(data),
                 "word_count": word_count(data),
                 "sha256_hash": sha256_hash(data),
-                "character_frequency_map": character_freq(data),
-                "created_at": time
-           }
+                "character_frequency_map": character_freq(data)
+           },
+           "created_at": time
        }
        strings.append(response)
        print(strings)
@@ -258,17 +250,13 @@ def get_analyzed_string(request, string_value):
         else:
             return JsonResponse({"message": "String does not exist in the system"}, status=404)
     else:
-        found_index = -1
-        for i, item in enumerate(strings):
-            if item.get("value") == string_value:
-                found_index = i
-                break
-
-        if found_index == -1:
-            return JsonResponse({"message": "String does not exist in the system"}, status=404)
-
-        del strings[found_index]
-        return JsonResponse({}, status=204)
+        stored_item = next((item for item in strings if item.get("value") == string_value), None)
+        
+        if request.method == "DELETE":
+            if not stored_item:
+                return JsonResponse({"message": "String does not exist in the system"}, status=404)
+            strings.remove(stored_item)
+            return JsonResponse({}, status=204)
     
 @api_view(["GET"])
 def filter_by_natural_language(request):
